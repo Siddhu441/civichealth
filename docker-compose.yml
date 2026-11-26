@@ -1,0 +1,50 @@
+# Local, reproducible stack: MySQL 8 + FastAPI backend + nginx-served React build.
+#   cp .env.docker.example .env      # then fill in the values
+#   docker compose up --build
+# App: http://localhost:8080   API docs: http://localhost:8000/docs
+# MySQL is published on 3307 so it does not clash with a locally installed MySQL on 3306.
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: civichealth
+      MYSQL_USER: civichealth
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    ports: ["3307:3306"]
+    volumes: ["mysql_data:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: mysql+pymysql://civichealth:${MYSQL_PASSWORD}@db:3306/civichealth?charset=utf8mb4
+      DATA_GOV_IN_API_KEY: ${DATA_GOV_IN_API_KEY:-}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      DATA_REFRESH_INTERVAL: ${DATA_REFRESH_INTERVAL:-1440}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+    ports: ["8000:8000"]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+volumes:
+  mysql_data:
